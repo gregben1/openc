@@ -1,0 +1,49 @@
+#!/usr/bin/env bash
+# openc - validate all JSON files under ~/.config/opencode, then launch opencode.
+set -u
+
+config_dir="${XDG_CONFIG_HOME:-$HOME/.config}/opencode"
+
+if [ "$(pwd -P)" != "$(cd ~ && pwd -P)" ]
+then
+  echo "openc: Need to start in ~/ to make session history easier to follow." >&2
+  exit 1
+fi
+
+if ! command -v jq >/dev/null 2>&1
+then
+  echo "openc: error: jq is required but not installed" >&2
+  exit 1
+fi
+
+errors=0
+checked=0
+
+if [ -d "$config_dir" ]
+then
+  while IFS= read -r -d '' file
+  do
+    checked=$((checked + 1))
+
+    # Validate with jq, but suppress stdout: some config files (e.g.
+    # service.json) contain secrets that must not be echoed.
+    if ! jq_error=$(jq . "$file" 2>&1 >/dev/null)
+    then
+      echo "openc: error: malformed JSON in $file" >&2
+      printf '%s\n' "$jq_error" | sed 's/^/  /' >&2
+      errors=$((errors + 1))
+    fi
+  done < <(find "$config_dir" -type f -name '*.json' \
+    -not -path '*/node_modules/*' -not -path '*/.git/*' \
+    -print0 | sort -z)
+else
+  echo "openc: warning: config directory $config_dir does not exist" >&2
+fi
+
+if [ "$errors" -gt 0 ]
+then
+  echo "openc: $errors of $checked JSON file(s) malformed; not launching opencode" >&2
+  exit 1
+fi
+
+exec opencode "$@"
